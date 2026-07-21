@@ -7,7 +7,10 @@ import type {
   OnboardingRecommendationsRecord,
   OnboardingRecommendationsStore,
 } from "../state/onboarding-recommendations.js";
-import type { SetupAppRecommendationsResult } from "../system-agent/setup-app-recommendations.js";
+import type {
+  SetupAppRecommendationsResult,
+  SetupAppScanPhase,
+} from "../system-agent/setup-app-recommendations.js";
 import type { WizardPrompter } from "./prompts.js";
 import { setupAppRecommendations as setupAppRecommendationsWithOutcome } from "./setup.app-recommendations.js";
 
@@ -346,6 +349,8 @@ describe("setupAppRecommendations", () => {
       tier: "recommended",
     };
     const prompter = createPrompter();
+    const progress = { update: vi.fn(), stop: vi.fn() };
+    vi.mocked(prompter.progress).mockReturnValue(progress);
     const store = storeDeps();
     await setupAppRecommendations({
       config: {},
@@ -354,8 +359,27 @@ describe("setupAppRecommendations", () => {
       workspaceDir: "/tmp/workspace",
       modelRouteVerified: true,
       platform: "darwin",
-      deps: { recommend: vi.fn(async () => result), ...store },
+      deps: {
+        recommend: vi.fn(async (onPhase?: (phase: SetupAppScanPhase) => void) => {
+          onPhase?.({
+            kind: "candidates",
+            appCount: 4,
+            sampleLabels: ["alpha", "Bravo", "Echo"],
+          });
+          onPhase?.({ kind: "matching", appCount: 4 });
+          return result;
+        }),
+        ...store,
+      },
     });
+    expect(progress.update).toHaveBeenNthCalledWith(
+      1,
+      "Found 4 apps — searching plugins and skills for alpha, Bravo, Echo…",
+    );
+    expect(progress.update).toHaveBeenNthCalledWith(
+      2,
+      "Asking your model to pick the best matches…",
+    );
     expect(prompter.multiselect).toHaveBeenCalledWith(
       expect.objectContaining({ initialValues: ["recommendation:0"] }),
     );
